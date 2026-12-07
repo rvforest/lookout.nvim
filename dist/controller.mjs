@@ -822,6 +822,8 @@ var ActionType;
   ActionType2["ChatDraftChanged"] = "chat/draftChanged";
   ActionType2["ChatIsReadChanged"] = "chat/isReadChanged";
   ActionType2["ChatIsArchivedChanged"] = "chat/isArchivedChanged";
+  ActionType2["ChatConfigChanged"] = "chat/configChanged";
+  ActionType2["ChatMoved"] = "chat/moved";
   ActionType2["ChatInputRequested"] = "chat/inputRequested";
   ActionType2["ChatInputAnswerChanged"] = "chat/inputAnswerChanged";
   ActionType2["ChatInputCompleted"] = "chat/inputCompleted";
@@ -887,6 +889,10 @@ var ChangesetStatus;
   ChangesetStatus2["Ready"] = "ready";
   ChangesetStatus2["Error"] = "error";
 })(ChangesetStatus || (ChangesetStatus = {}));
+var ChangesetFileStatus;
+(function(ChangesetFileStatus2) {
+  ChangesetFileStatus2[ChangesetFileStatus2["Editing"] = 1] = "Editing";
+})(ChangesetFileStatus || (ChangesetFileStatus = {}));
 var ChangesetOperationStatus;
 (function(ChangesetOperationStatus2) {
   ChangesetOperationStatus2["Idle"] = "idle";
@@ -970,6 +976,8 @@ var IS_CLIENT_DISPATCHABLE = {
   [ActionType.ChatDraftChanged]: true,
   [ActionType.ChatIsReadChanged]: true,
   [ActionType.ChatIsArchivedChanged]: true,
+  [ActionType.ChatConfigChanged]: true,
+  [ActionType.ChatMoved]: false,
   [ActionType.ChatInputRequested]: false,
   [ActionType.ChatInputAnswerChanged]: true,
   [ActionType.ChatInputCompleted]: true,
@@ -1234,6 +1242,37 @@ function applyCustomizationEnablement(customization, enablement) {
       return { ...customization, enabled: enablement[0]?.enabled ?? true };
   }
 }
+function toggleMcpServerSkill(server, id, enablement) {
+  const skills = server.children;
+  const skillIdx = skills ? skills.findIndex((c) => c.id === id) : -1;
+  if (!skills || skillIdx < 0) {
+    return void 0;
+  }
+  const newSkills = skills.slice();
+  newSkills[skillIdx] = { ...skills[skillIdx], enabled: enablement[0]?.enabled ?? true };
+  return { ...server, children: newSkills };
+}
+function toggleContainerChild(container, id, enablement) {
+  const children = container.children;
+  if (!children) {
+    return void 0;
+  }
+  const childIdx = children.findIndex((c) => c.id === id);
+  const newChildren = children.slice();
+  if (childIdx >= 0) {
+    newChildren[childIdx] = applyCustomizationEnablement(children[childIdx], enablement);
+    return { ...container, children: newChildren };
+  }
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const toggled = child.type === CustomizationType.McpServer ? toggleMcpServerSkill(child, id, enablement) : void 0;
+    if (toggled) {
+      newChildren[i] = toggled;
+      return { ...container, children: newChildren };
+    }
+  }
+  return void 0;
+}
 function sessionReducer(state, action, log) {
   switch (action.type) {
     // ── Lifecycle ──────────────────────────────────────────────────────────
@@ -1275,7 +1314,7 @@ function sessionReducer(state, action, log) {
       if (idx < 0) {
         return state;
       }
-      const { resource: _ignored, ...changes } = action.changes;
+      const { resource: _resource, provider: _provider, ...changes } = action.changes;
       const updated = list.slice();
       updated[idx] = { ...list[idx], ...changes };
       return { ...state, chats: updated };
@@ -1442,22 +1481,12 @@ function sessionReducer(state, action, log) {
       }
       for (let i = 0; i < list.length; i++) {
         const container = list[i];
-        if (container.type === CustomizationType.McpServer) {
-          continue;
+        const toggled = container.type === CustomizationType.McpServer ? toggleMcpServerSkill(container, action.id, action.enablement) : toggleContainerChild(container, action.id, action.enablement);
+        if (toggled) {
+          const updated = list.slice();
+          updated[i] = toggled;
+          return { ...state, customizations: updated };
         }
-        const children = container.children;
-        if (!children) {
-          continue;
-        }
-        const childIdx = children.findIndex((c) => c.id === action.id);
-        if (childIdx < 0) {
-          continue;
-        }
-        const newChildren = children.slice();
-        newChildren[childIdx] = applyCustomizationEnablement(children[childIdx], action.enablement);
-        const updated = list.slice();
-        updated[i] = { ...container, children: newChildren };
-        return { ...state, customizations: updated };
       }
       return state;
     }
@@ -1712,6 +1741,14 @@ var WebSocketTransport = class _WebSocketTransport {
   }
 };
 
+// node_modules/@microsoft/agent-host-protocol/dist/types/common/state.js
+var ChannelRecoveryKind;
+(function(ChannelRecoveryKind2) {
+  ChannelRecoveryKind2["Snapshot"] = "snapshot";
+  ChannelRecoveryKind2["Replay"] = "replay";
+  ChannelRecoveryKind2["Live"] = "live";
+})(ChannelRecoveryKind || (ChannelRecoveryKind = {}));
+
 // node_modules/@microsoft/agent-host-protocol/dist/types/channels-root/state.js
 var PolicyState;
 (function(PolicyState2) {
@@ -1902,7 +1939,20 @@ var AutomationRunOriginKind;
   AutomationRunOriginKind2["Trigger"] = "trigger";
 })(AutomationRunOriginKind || (AutomationRunOriginKind = {}));
 
+// node_modules/@microsoft/agent-host-protocol/dist/types/window-exempt.generated.js
+var WINDOW_EXEMPT_METHODS = [
+  "channel/credit",
+  "tcp/reset",
+  "unsubscribe"
+];
+var windowExemptMethods = new Set(WINDOW_EXEMPT_METHODS);
+
 // node_modules/@microsoft/agent-host-protocol/dist/types/common/commands.js
+var PathStyle;
+(function(PathStyle2) {
+  PathStyle2["Posix"] = "posix";
+  PathStyle2["Windows"] = "windows";
+})(PathStyle || (PathStyle = {}));
 var ReconnectResultType;
 (function(ReconnectResultType2) {
   ReconnectResultType2["Replay"] = "replay";
@@ -1925,6 +1975,10 @@ var ResourceType;
   ResourceType2["Directory"] = "directory";
   ResourceType2["Symlink"] = "symlink";
 })(ResourceType || (ResourceType = {}));
+var AuthenticateTargetKind;
+(function(AuthenticateTargetKind2) {
+  AuthenticateTargetKind2["McpServer"] = "mcpServer";
+})(AuthenticateTargetKind || (AuthenticateTargetKind = {}));
 
 // node_modules/@microsoft/agent-host-protocol/dist/types/channels-session/commands.js
 var CompletionItemKind;
@@ -2029,6 +2083,8 @@ var ACTION_INTRODUCED_IN = {
   [ActionType.ChatDraftChanged]: "0.5.0",
   [ActionType.ChatIsReadChanged]: "0.9.0",
   [ActionType.ChatIsArchivedChanged]: "0.9.0",
+  [ActionType.ChatConfigChanged]: "1.1.0",
+  [ActionType.ChatMoved]: "1.1.0",
   [ActionType.ChatInputRequested]: "0.4.0",
   [ActionType.ChatInputAnswerChanged]: "0.4.0",
   [ActionType.ChatInputCompleted]: "0.4.0",
@@ -2311,7 +2367,7 @@ function chatReducer(state, action, log) {
         status: withStatusFlag2(summaryStatus(next), SessionStatus.IsRead, false),
         modifiedAt: action.startedAt
       };
-      if (action.queuedMessageId) {
+      if (action.queuedMessageId !== void 0) {
         if (next.steeringMessage?.id === action.queuedMessageId) {
           next = { ...next, steeringMessage: void 0 };
         }
@@ -2584,6 +2640,7 @@ function chatReducer(state, action, log) {
             pastTenseMessage: tc.pastTenseMessage,
             content: tc.content,
             structuredContent: tc.structuredContent,
+            resultMetadata: tc.resultMetadata,
             error: tc.error
           };
         }
@@ -2655,7 +2712,12 @@ function chatReducer(state, action, log) {
     case ActionType.ChatReasoning:
       return updateResponsePart(state, action.turnId, action.partId, (part) => {
         if (part.kind === ResponsePartKind.Reasoning) {
-          return { ...part, content: part.content + action.content };
+          return {
+            ...part,
+            content: part.content + action.content,
+            ...action.startedAt !== void 0 ? { startedAt: action.startedAt } : {},
+            ...action.duration !== void 0 ? { duration: action.duration } : {}
+          };
         }
         return part;
       });
@@ -2757,32 +2819,36 @@ function chatReducer(state, action, log) {
     }
     // ── Pending Messages ──────────────────────────────────────────────────
     case ActionType.ChatPendingMessageSet: {
-      const entry = { id: action.id, message: action.message };
-      if (action.kind === PendingMessageKind.Steering) {
-        return { ...state, steeringMessage: entry };
-      }
+      const entry = { id: action.id, kind: action.kind, message: action.message };
       const existing = state.queuedMessages ?? [];
       const idx = existing.findIndex((m) => m.id === action.id);
-      if (idx >= 0) {
-        const updated = [...existing];
-        updated[idx] = entry;
-        return { ...state, queuedMessages: updated };
+      const next = existing.slice();
+      if (idx < 0) {
+        next.push(entry);
+      } else {
+        next[idx] = entry;
       }
-      return { ...state, queuedMessages: [...existing, entry] };
+      const nextState = { ...state, queuedMessages: next };
+      if (action.kind === PendingMessageKind.Steering) {
+        nextState.steeringMessage = entry;
+      } else if (state.steeringMessage?.id === action.id) {
+        nextState.steeringMessage = void 0;
+      }
+      return nextState;
     }
     case ActionType.ChatPendingMessageRemoved: {
-      if (action.kind === PendingMessageKind.Steering) {
-        if (!state.steeringMessage || state.steeringMessage.id !== action.id) {
-          return state;
-        }
-        return { ...state, steeringMessage: void 0 };
+      let next = state;
+      if (action.kind === PendingMessageKind.Steering && state.steeringMessage?.id === action.id) {
+        next = { ...next, steeringMessage: void 0 };
       }
-      const existing = state.queuedMessages;
-      if (!existing) {
-        return state;
+      const existing = state.queuedMessages ?? [];
+      const idx = existing.findIndex((m) => m.id === action.id && (m.kind ?? PendingMessageKind.Queued) === action.kind);
+      if (idx < 0) {
+        return next;
       }
-      const filtered = existing.filter((m) => m.id !== action.id);
-      return filtered.length === existing.length ? state : { ...state, queuedMessages: filtered.length > 0 ? filtered : void 0 };
+      const queuedMessages = existing.slice();
+      queuedMessages.splice(idx, 1);
+      return { ...next, queuedMessages: queuedMessages.length > 0 ? queuedMessages : void 0 };
     }
     case ActionType.ChatQueuedMessagesReordered: {
       const existing = state.queuedMessages;
@@ -2812,6 +2878,26 @@ function chatReducer(state, action, log) {
       return { ...state, status: withStatusFlag2(state.status, SessionStatus.IsRead, action.isRead) };
     case ActionType.ChatIsArchivedChanged:
       return { ...state, status: withStatusFlag2(state.status, SessionStatus.IsArchived, action.isArchived) };
+    // ── Config ────────────────────────────────────────────────────────────
+    case ActionType.ChatConfigChanged:
+      return {
+        ...state,
+        config: {
+          ...state.config,
+          values: action.replace || !state.config ? { ...action.config } : { ...state.config.values, ...action.config }
+        }
+      };
+    case ActionType.ChatMoved: {
+      const { provider: _provider, config, ...rest } = state;
+      const next = action.provider === void 0 ? rest : { ...rest, provider: action.provider };
+      if (config) {
+        const { schema: _schema, ...values } = config;
+        next.config = action.schema === void 0 ? values : { ...values, schema: action.schema };
+      } else if (action.schema !== void 0) {
+        next.config = { schema: action.schema, values: {} };
+      }
+      return next;
+    }
     default:
       softAssertNever(action, log);
       return state;
@@ -2824,6 +2910,7 @@ var Connection = class extends EventEmitter {
     super();
     this.endpoint = endpoint;
   }
+  endpoint;
   client;
   states = /* @__PURE__ */ new Map();
   versions = /* @__PURE__ */ new Map();
@@ -2937,6 +3024,7 @@ var Review = class _Review {
     this.dir = dir;
     this.data = data ?? { version: 1, identity, snapshot: "", files: [], checkpoints: {}, notes: [], draft: "", label: "" };
   }
+  dir;
   data;
   writing = Promise.resolve();
   static async load(dir, identity) {
@@ -3028,6 +3116,7 @@ var Controller = class {
   constructor(emit) {
     this.emit = emit;
   }
+  emit;
   connection;
   review;
   target;

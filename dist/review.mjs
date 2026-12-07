@@ -9,6 +9,7 @@ var Review = class _Review {
     this.dir = dir;
     this.data = data ?? { version: 1, identity, snapshot: "", files: [], checkpoints: {}, notes: [], draft: "", label: "" };
   }
+  dir;
   data;
   writing = Promise.resolve();
   static async load(dir, identity) {
