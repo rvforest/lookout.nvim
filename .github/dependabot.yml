@@ -12,6 +12,13 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    ignore:
+      # The local steering-bridge patch in scripts/patch-host.mjs only works
+      # with @ahpd 0.14.x. Revisit when that patch is updated for 0.15.
+      - dependency-name: "@ahpd/agent-acp"
+        versions: [">=0.15"]
+      - dependency-name: "@ahpd/sdk"
+        versions: [">=0.15"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
